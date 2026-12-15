@@ -1,0 +1,12 @@
+replicaCount:
+  api: 3
+  web: 3
+
+environment: production
+
+postgres:
+  storage: 10Gi
+
+ingress:
+  enabled: true
+  host: pos.freshmart.rw

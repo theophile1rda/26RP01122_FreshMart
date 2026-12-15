@@ -1,0 +1,24 @@
+# Python
+backend/.venv/
+backend/__pycache__/
+backend/**/__pycache__/
+backend/.pytest_cache/
+backend/.ruff_cache/
+backend/test-results/
+*.pyc
+*.pyo
+*.db
+
+# Node / Frontend
+frontend/node_modules/
+frontend/dist/
+frontend/coverage/
+
+# Reports & Helm artifacts
+reports/
+dist-helm/
+
+# Environment secrets
+.env
+.DS_Store
+Thumbs.db

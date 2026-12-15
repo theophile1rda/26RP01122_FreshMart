@@ -1,0 +1,14 @@
+apiVersion: v1
+kind: Pod
+metadata:
+  name: {{ include "freshmart.fullname" . }}-test-connection
+  labels:
+    {{- include "freshmart.labels" . | nindent 4 }}
+  annotations:
+    "helm.sh/hook": test
+spec:
+  containers:
+    - name: curl-health
+      image: curlimages/curl:8.10.1
+      command: ["curl", "-fsS", "http://{{ include "freshmart.fullname" . }}-web:{{ .Values.web.service.port }}/health"]
+  restartPolicy: Never

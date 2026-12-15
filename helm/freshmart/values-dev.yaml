@@ -1,0 +1,11 @@
+replicaCount:
+  api: 1
+  web: 1
+
+environment: development
+
+postgres:
+  storage: 512Mi
+
+ingress:
+  enabled: false

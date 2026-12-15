@@ -1,0 +1,21 @@
+rules:
+  - id: freshmart-no-hardcoded-db-uri
+    patterns:
+      - pattern: create_engine("postgresql://...")
+    message: "Do not hardcode database connection credentials in source code."
+    languages: [python]
+    severity: ERROR
+
+  - id: freshmart-no-eval-exec
+    pattern-either:
+      - pattern: eval(...)
+      - pattern: exec(...)
+    message: "Avoid dynamic code execution with eval/exec."
+    languages: [python, javascript]
+    severity: ERROR
+
+  - id: freshmart-no-dangerously-set-inner-html
+    pattern: dangerouslySetInnerHTML
+    message: "Avoid dangerouslySetInnerHTML in React components to prevent XSS."
+    languages: [javascript]
+    severity: ERROR

@@ -1,0 +1,75 @@
+services:
+  db:
+    image: postgres:16-alpine
+    container_name: freshmart-db
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-freshmart}
+      POSTGRES_USER: ${POSTGRES_USER:-freshmart}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-freshmart}
+    volumes:
+      - freshmart_pgdata:/var/lib/postgresql/data
+      - ./database/init.sql:/docker-entrypoint-initdb.d/01-init.sql:ro
+    ports:
+      - "${POSTGRES_PORT:-5432}:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-freshmart} -d ${POSTGRES_DB:-freshmart}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    networks:
+      - freshmart-net
+
+  api:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    image: ${API_IMAGE:-freshmart-api:1.0.0}
+    container_name: freshmart-api
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      FRESHMART_ENVIRONMENT: ${FRESHMART_ENVIRONMENT:-production}
+      FRESHMART_APP_VERSION: ${APP_VERSION:-1.1.0}
+      FRESHMART_SECRET_KEY: ${FRESHMART_SECRET_KEY:-freshmart-compose-session-signing-key}
+      FRESHMART_DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-freshmart}:${POSTGRES_PASSWORD:-freshmart}@db:5432/${POSTGRES_DB:-freshmart}
+      FRESHMART_CORS_ORIGINS: http://localhost:8080,http://localhost:8088,http://localhost:5173
+    ports:
+      - "${API_PORT:-8000}:8000"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=3)"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 10s
+    networks:
+      - freshmart-net
+
+  web:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+    image: ${WEB_IMAGE:-freshmart-web:1.0.0}
+    container_name: freshmart-web
+    restart: unless-stopped
+    depends_on:
+      api:
+        condition: service_healthy
+    ports:
+      - "${WEB_PORT:-8080}:8080"
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:8080/nginx-health"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      - freshmart-net
+
+volumes:
+  freshmart_pgdata:
+
+networks:
+  freshmart-net:
+    driver: bridge

@@ -1,0 +1,10 @@
+FreshMart Supermarket Management System has been deployed!
+
+1. Check pod status:
+   kubectl get pods -n {{ .Release.Namespace }} -l app.kubernetes.io/instance={{ .Release.Name }}
+
+2. Access the FreshMart POS & Management UI:
+   minikube service {{ include "freshmart.fullname" . }}-web -n {{ .Release.Namespace }} --url
+
+3. Run Helm verification test:
+   helm test {{ .Release.Name }} -n {{ .Release.Namespace }}
