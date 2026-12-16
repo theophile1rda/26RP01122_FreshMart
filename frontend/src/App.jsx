@@ -603,30 +603,6 @@ export default function App() {
               Sign In to FreshMart
             </button>
           </form>
-
-          <div className="demo-accounts">
-            <p className="muted">Quick-fill staff accounts:</p>
-            <div className="demo-buttons">
-              <button
-                type="button"
-                onClick={() => setLoginForm({ username: 'admin', password: 'Admin@123' })}
-              >
-                Admin (admin)
-              </button>
-              <button
-                type="button"
-                onClick={() => setLoginForm({ username: 'cashier1', password: 'Cashier@123' })}
-              >
-                Cashier (cashier1)
-              </button>
-              <button
-                type="button"
-                onClick={() => setLoginForm({ username: 'stock1', password: 'Stock@123' })}
-              >
-                Stock Manager (stock1)
-              </button>
-            </div>
-          </div>
         </div>
       </div>
     );
