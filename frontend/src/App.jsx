@@ -603,6 +603,10 @@ export default function App() {
               Sign In to FreshMart
             </button>
           </form>
+
+          <div className="demo-accounts">
+
+          </div>
         </div>
       </div>
     );
