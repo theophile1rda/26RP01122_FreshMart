@@ -603,10 +603,6 @@ export default function App() {
               Sign In to FreshMart
             </button>
           </form>
-
-          <div className="demo-accounts">
-
-          </div>
         </div>
       </div>
     );
@@ -1004,10 +1000,6 @@ export default function App() {
             <div className="grid-2">
               <section className="card">
                 <h2>Add Products to Shopping List</h2>
-                <p className="muted">
-                  All branch products are listed below in one dropdown. Select any product and quantity to add it to the shopping list.
-                </p>
-
                 <form onSubmit={handleAddFromDropdown} className="stack">
                   <label>
                     Quick Search (Optional)
