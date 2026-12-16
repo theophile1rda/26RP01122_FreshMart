@@ -69,3 +69,5 @@ docker compose up -d --build
 ### 9. Package and deploy with Helm charts
 - Helm chart: [`helm/freshmart/`](helm/freshmart) (`Chart.yaml`, `values.yaml`, `values-dev.yaml`, `values-prod.yaml`, templates, and `helm test` hook).
 - Packaging & deployment scripts: [`scripts/helm-deploy.sh`](scripts/helm-deploy.sh) & [`scripts/helm-deploy.ps1`](scripts/helm-deploy.ps1).
+
+<!-- Trigger CD test -->
