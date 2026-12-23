@@ -24,7 +24,7 @@ jobs:
         ports:
           - 5432:5432
         options: >-
-          --health-cmd pg_isready
+          --health-cmd "pg_isready -U freshmart -d freshmart_test"
           --health-interval 5s
           --health-timeout 5s
           --health-retries 10
@@ -89,21 +89,18 @@ jobs:
         with:
           python-version: '3.12'
 
-      - name: Run Ruff & Bandit SAST
-        working-directory: backend
+      - name: Run Ruff, Bandit & Semgrep SAST
         run: |
-          pip install ruff bandit
-          ruff check app tests
-          bandit -r app -c pyproject.toml -f json -o bandit-report.json
+          pip install --upgrade pip ruff bandit semgrep
+          ruff check backend/app backend/tests
+          bandit -r backend/app -c backend/pyproject.toml -f json -o bandit-report.json
+          semgrep scan --config .semgrep.yml --error backend/app frontend/src
 
-      - name: Run Semgrep SAST
-        uses: returntocorp/semgrep-action@v1
+      - uses: actions/upload-artifact@v4
+        if: always()
         with:
-          config: >-
-            .semgrep.yml
-            p/owasp-top-ten
-            p/python
-            p/javascript
+          name: sast-reports
+          path: bandit-report.json
 
   docker-build:
     name: Build Docker Images & Compose Validation

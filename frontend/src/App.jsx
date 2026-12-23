@@ -5,8 +5,21 @@ import { calculateCartSummary, formatPaymentLabel, formatRWF, hasPermission } fr
 const NAV_ICONS = {
   pos: (
     <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" strokeWidth="2">
-      <rect x="2" y="4" width="20" height="14" rx="2" />
-      <path d="M6 20h12M8 10h8M8 14h4" />
+      <circle cx="9" cy="21" r="1" />
+      <circle cx="20" cy="21" r="1" />
+      <path d="M1 1h4l2.68 13.39a2 2 0 0 0 2 1.61h9.72a2 2 0 0 0 2-1.61L23 6H6" />
+    </svg>
+  ),
+  bell: (
+    <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="2">
+      <path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9" />
+      <path d="M13.73 21a2 2 0 0 1-3.46 0" />
+    </svg>
+  ),
+  trash: (
+    <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="2">
+      <polyline points="3 6 5 6 21 6" />
+      <path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2" />
     </svg>
   ),
   'today-report': (
@@ -54,7 +67,9 @@ export default function App() {
   const [authLoading, setAuthLoading] = useState(true);
   const [loginForm, setLoginForm] = useState({ username: '', password: '' });
   const [activeTab, setActiveTab] = useState('');
-  const [sidebarOpen, setSidebarOpen] = useState(true);
+  const [sidebarOpen, setSidebarOpen] = useState(() =>
+    typeof window !== 'undefined' ? window.innerWidth > 900 : true
+  );
   const [banner, setBanner] = useState(null);
   const [health, setHealth] = useState(null);
 
@@ -126,51 +141,31 @@ export default function App() {
     if (user.role === 'CASHIER') {
       return [
         {
-          title: 'MENU',
-          items: [{ id: 'pos', label: 'POS Checkout' }],
+          title: '',
+          items: [{ id: 'pos', label: 'Sales' }],
         },
       ];
     }
-    const sections = [
-      {
-        title: 'OPERATIONS',
-        items: [
-          hasPermission(user, 'pos:sell') && { id: 'pos', label: 'POS Checkout' },
-        ].filter(Boolean),
+    const items = [
+      hasPermission(user, 'pos:sell') && { id: 'pos', label: 'Sales' },
+      (hasPermission(user, 'catalog:manage') || hasPermission(user, 'prices:manage')) && {
+        id: 'catalog',
+        label: 'Products',
       },
-      {
-        title: 'INVENTORY & SUPPLY',
-        items: [
-          hasPermission(user, 'inventory:view') && { id: 'inventory', label: 'Stock & Suppliers' },
-          hasPermission(user, 'reports:inventory') && { id: 'inv-report', label: 'Inventory & Spoilage' },
-        ].filter(Boolean),
+      hasPermission(user, 'inventory:view') && { id: 'inventory', label: 'Inventory' },
+      hasPermission(user, 'reports:inventory') && { id: 'inv-report', label: 'Inventory Report' },
+      hasPermission(user, 'reports:sales') && { id: 'sales-report', label: 'Reports' },
+      (hasPermission(user, 'users:manage') || hasPermission(user, 'activity:view')) && {
+        id: 'admin-users',
+        label: 'Users',
       },
-      {
-        title: 'ADMINISTRATION',
-        items: [
-          (hasPermission(user, 'catalog:manage') || hasPermission(user, 'prices:manage')) && {
-            id: 'catalog',
-            label: 'Categories & Pricing',
-          },
-          hasPermission(user, 'reports:sales') && { id: 'sales-report', label: 'Sales Reports' },
-          (hasPermission(user, 'users:manage') || hasPermission(user, 'activity:view')) && {
-            id: 'admin-users',
-            label: 'Staff & Activity',
-          },
-        ].filter(Boolean),
-      },
-    ];
-    return sections.filter((section) => section.items.length > 0);
+    ].filter(Boolean);
+    return items.length > 0 ? [{ title: '', items }] : [];
   }, [user]);
 
   const availableTabs = useMemo(
     () => navSections.flatMap((section) => section.items),
     [navSections]
-  );
-
-  const activeNavItem = useMemo(
-    () => availableTabs.find((tab) => tab.id === activeTab) || availableTabs[0] || null,
-    [availableTabs, activeTab]
   );
 
   useEffect(() => {
@@ -333,6 +328,7 @@ export default function App() {
         ...prev,
         {
           product_id: item.product_id,
+          sku: item.sku,
           name: item.name,
           unit_price: item.unit_price,
           quantity: Math.min(qty, item.quantity),
@@ -390,6 +386,13 @@ export default function App() {
     } catch (err) {
       notify('error', err.message);
     }
+  };
+
+  const handleCancelTransaction = () => {
+    setCart([]);
+    setSelectedPosProductId('');
+    setPosQuantity(1);
+    setLastConfirmedSale(null);
   };
 
   const handleReprintReceipt = (sale) => {
@@ -619,73 +622,18 @@ export default function App() {
   const todaysSales = sales.filter((s) => (s.created_at || '').slice(0, 10) === todayDateStr);
   const todaysBranchTotal = todaysSales.reduce((sum, s) => sum + Number(s.total_amount || 0), 0);
 
-  let thirdKpiLabel = 'Units in Stock';
-  let thirdKpiValue = branchInventory.reduce((sum, item) => sum + Number(item.quantity || 0), 0);
-  let thirdKpiSub = inventoryReport
-    ? formatRWF(inventoryReport.total_stock_valuation)
-    : `${branchInventory.length} branch SKUs`;
-
-  if (dailyReport) {
-    thirdKpiLabel = "Today's Revenue";
-    thirdKpiValue = formatRWF(dailyReport.total_revenue);
-    thirdKpiSub = `${dailyReport.total_transactions} transactions today`;
-  } else if (user.role === 'CASHIER') {
-    thirdKpiLabel = "Today's Sales";
-    thirdKpiValue = formatRWF(todaysBranchTotal);
-    thirdKpiSub = `${todaysSales.length} sale(s) today`;
-  }
-
   return (
     <div className={`dashboard-layout ${sidebarOpen ? '' : 'sidebar-collapsed'}`}>
-      <aside className="sidebar no-print">
-        <div className="sidebar-brand">
-          <div className="brand-logo">
-            <span className="brand-mark">FM</span>
-            <div>
-              <strong>FreshMart</strong>
-              <small>Kigali Retail POS</small>
-            </div>
-          </div>
-        </div>
-
-        <nav className="sidebar-nav" aria-label="Primary navigation">
-          {navSections.map((section) => (
-            <div key={section.title} className="nav-section">
-              <div className="nav-section-title">{section.title}</div>
-              <div className="nav-items">
-                {section.items.map((item) => (
-                  <button
-                    key={item.id}
-                    type="button"
-                    className={`nav-btn ${activeTab === item.id ? 'active' : ''}`}
-                    onClick={() => setActiveTab(item.id)}
-                  >
-                    <span className="nav-icon">{NAV_ICONS[item.id]}</span>
-                    <span className="nav-label">{item.label}</span>
-                  </button>
-                ))}
-              </div>
-            </div>
-          ))}
-        </nav>
-
-        <div className="sidebar-footer">
-          <div className="sidebar-user">
-            <span className="avatar-circle">{initials}</span>
-            <div className="sidebar-user-meta">
-              <strong>{user.full_name}</strong>
-              <small>{user.role}</small>
-            </div>
-          </div>
-          <button type="button" className="sidebar-logout-btn" onClick={handleLogout}>
-            Sign Out
-          </button>
-        </div>
-      </aside>
-
-      <div className="workspace-main">
-        <header className="navbar no-print">
-          <div className="navbar-left">
+      {sidebarOpen && (
+        <div
+          className="sidebar-backdrop no-print"
+          aria-hidden="true"
+          onClick={() => setSidebarOpen(false)}
+        />
+      )}
+      <div className="app-shell-frame">
+        <header className="top-shell-bar no-print">
+          <div className="top-shell-left">
             <button
               type="button"
               className="menu-toggle"
@@ -694,124 +642,148 @@ export default function App() {
             >
               ☰
             </button>
-            <div className="branch-select-wrap">
-              <span>Branch:</span>
-              <select
-                value={selectedBranchId}
-                onChange={(e) => {
-                  setSelectedBranchId(e.target.value);
-                  setCart([]);
-                }}
-              >
-                {branches.map((b) => (
-                  <option key={b.id} value={b.id}>
-                    {b.name} ({b.code})
-                  </option>
-                ))}
-              </select>
-            </div>
+            <strong className="top-shell-title">FreshMart POS</strong>
+            <select
+              className="top-branch-select"
+              value={selectedBranchId}
+              onChange={(e) => {
+                setSelectedBranchId(e.target.value);
+                setCart([]);
+              }}
+            >
+              {branches.map((b) => (
+                <option key={b.id} value={b.id}>
+                  {b.name} ({b.code})
+                </option>
+              ))}
+            </select>
           </div>
 
-          <div className="navbar-right">
+          <div className="top-shell-right">
             <span className={`status-pill ${health?.status === 'healthy' ? 'ok' : 'down'}`}>
-              {health ? `API ${health.status} · v${health.version}` : 'Connecting...'}
+              {health ? `API ${health.status}` : 'Connecting...'}
             </span>
+            <button
+              type="button"
+              className="notif-bell-btn"
+              title={`${lowStockCount} low-stock alert(s)`}
+              onClick={() => {
+                if (hasPermission(user, 'inventory:view')) {
+                  setActiveTab('inventory');
+                }
+              }}
+            >
+              {NAV_ICONS.bell}
+              {lowStockCount > 0 && <span className="notif-badge">{lowStockCount}</span>}
+            </button>
             <div className="profile-chip">
               <span className="avatar-circle sm">{initials}</span>
-              <span>{user.username}</span>
+              <div className="profile-meta">
+                <strong>{user.full_name}</strong>
+                <small>{user.role}</small>
+              </div>
             </div>
+            <button type="button" className="outline-btn" onClick={handleLogout}>
+              Sign Out
+            </button>
           </div>
         </header>
 
-        <section className="hero-band no-print">
-          <div className="hero-header">
-            <div>
-              <h1>{activeNavItem ? activeNavItem.label : 'FreshMart Workspace'}</h1>
-              <p>
-                {activeBranch ? `${activeBranch.name} · ${activeBranch.location}` : 'Kigali Operations'}
-              </p>
-            </div>
-            <div className="hero-actions">
-              <span className="hero-role-pill">{user.role}</span>
-            </div>
-          </div>
-
-          <div className="hero-kpi-grid">
-            <div className="stat-card">
-              <div className="stat-head">
-                <span>Products in Branch</span>
-                <span className="stat-icon">📦</span>
+        <div className="shell-body">
+          <aside className="sidebar no-print">
+            <div className="sidebar-brand">
+              <div className="brand-logo">
+                <span className="brand-mark">{NAV_ICONS.pos}</span>
+                <strong>POS System</strong>
               </div>
-              <strong>{branchInventory.length}</strong>
-              <small>{categories.length} active categories</small>
+              <button
+                type="button"
+                className="sidebar-close-btn"
+                aria-label="Close sidebar"
+                onClick={() => setSidebarOpen(false)}
+              >
+                ×
+              </button>
             </div>
 
-            <div className="stat-card">
-              <div className="stat-head">
-                <span>Low Stock Alerts</span>
-                <span className="stat-icon">⚠️</span>
-              </div>
-              <strong>{lowStockCount}</strong>
-              <small>At or below reorder level</small>
+            <nav className="sidebar-nav" aria-label="Primary navigation">
+              {navSections.map((section, idx) => (
+                <div key={section.title || idx} className="nav-section">
+                  {section.title && <div className="nav-section-title">{section.title}</div>}
+                  <div className="nav-items">
+                    {section.items.map((item) => (
+                      <button
+                        key={item.id}
+                        type="button"
+                        className={`nav-btn ${activeTab === item.id ? 'active' : ''}`}
+                        onClick={() => {
+                          setActiveTab(item.id);
+                          if (window.innerWidth <= 900) {
+                            setSidebarOpen(false);
+                          }
+                        }}
+                      >
+                        <span className="nav-icon">{NAV_ICONS[item.id]}</span>
+                        <span className="nav-label">{item.label}</span>
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              ))}
+            </nav>
+
+            <div className="sidebar-footer">
+              <small className="muted">
+                {activeBranch ? `${activeBranch.name} · ${activeBranch.code}` : 'Kigali'}
+              </small>
             </div>
+          </aside>
 
-            <div className="stat-card">
-              <div className="stat-head">
-                <span>{thirdKpiLabel}</span>
-                <span className="stat-icon">💳</span>
-              </div>
-              <strong>{thirdKpiValue}</strong>
-              <small>{thirdKpiSub}</small>
-            </div>
+          <div className="workspace-main">
+            <main className="content">
+              {banner && (
+                <div className={`banner ${banner.type} no-print`}>
+                  <span>{banner.text}</span>
+                  <button onClick={() => setBanner(null)}>×</button>
+                </div>
+              )}
 
-            <div className="stat-card">
-              <div className="stat-head">
-                <span>Active Branch</span>
-                <span className="stat-icon">🏬</span>
-              </div>
-              <strong>{activeBranch?.code || 'KGL'}</strong>
-              <small>{branches.length} Kigali branches</small>
-            </div>
-          </div>
-        </section>
-
-        <main className="content">
-          {banner && (
-            <div className={`banner ${banner.type} no-print`}>
-              <span>{banner.text}</span>
-              <button onClick={() => setBanner(null)}>×</button>
-            </div>
-          )}
-
-          {activeTab === 'pos' && user.role === 'CASHIER' && (
-            <div className="stack">
-              <div className="cashier-top-grid no-print">
-                <section className="card cashier-card">
-                  <h2 className="cashier-card-title">1. ADD PRODUCTS TO SHOPPING LIST</h2>
-                  <form onSubmit={handleAddFromDropdown} className="stack">
-                    <select
-                      value={selectedPosProductId}
-                      onChange={(e) => setSelectedPosProductId(e.target.value)}
-                      required
-                    >
-                      <option value="">-- Select a product --</option>
-                      {branchInventory.map((item) => (
-                        <option
-                          key={item.product_id}
-                          value={item.product_id}
-                          disabled={item.quantity === 0}
-                        >
-                          {item.name} — {formatRWF(item.unit_price)} (Stock: {item.quantity})
-                        </option>
-                      ))}
-                    </select>
-
-                    <div className="cashier-qty-add-row">
+              {activeTab === 'pos' && (
+                <div className="stack">
+                  <section className="card pos-search-card no-print">
+                    <form onSubmit={handleAddFromDropdown} className="pos-add-bar">
                       <input
+                        className="pos-search-input"
+                        placeholder="Search products by name or SKU..."
+                        value={searchQuery}
+                        onChange={(e) => setSearchQuery(e.target.value)}
+                      />
+                      <select
+                        className="pos-product-select"
+                        value={selectedPosProductId}
+                        onChange={(e) => setSelectedPosProductId(e.target.value)}
+                        required
+                      >
+                        <option value="">
+                          Select product ({filteredPosCatalog.length} available)...
+                        </option>
+                        {filteredPosCatalog.map((item) => (
+                          <option
+                            key={item.product_id}
+                            value={item.product_id}
+                            disabled={item.quantity === 0}
+                          >
+                            {item.sku} — {item.name} ({formatRWF(item.unit_price)} · Stock:{' '}
+                            {item.quantity})
+                          </option>
+                        ))}
+                      </select>
+                      <input
+                        className="pos-qty-input"
                         type="number"
                         min="1"
                         max={
-                          branchInventory.find(
+                          filteredPosCatalog.find(
                             (p) => String(p.product_id) === String(selectedPosProductId)
                           )?.quantity || 999
                         }
@@ -824,347 +796,221 @@ export default function App() {
                         className="primary-btn"
                         disabled={!selectedPosProductId}
                       >
-                        Add to Shopping List
+                        Add Item
                       </button>
-                    </div>
-                  </form>
-                  <p className="muted privacy-note">
-                    Customer privacy protected: no personal customer data is recorded.
-                  </p>
-                </section>
+                    </form>
+                  </section>
 
-                <section className="card cashier-card">
-                  <h2 className="cashier-card-title">2. SHOPPING LIST &amp; CHECKOUT</h2>
-                  <div className="cashier-cart-table-wrap">
-                    <table>
-                      <thead>
-                        <tr>
-                          <th>PRODUCT</th>
-                          <th>QTY</th>
-                          <th>PRICE</th>
-                          <th>SUBTOTAL</th>
-                        </tr>
-                      </thead>
-                      <tbody>
-                        {cart.length === 0 ? (
-                          <tr>
-                            <td colSpan={4} className="muted">
-                              No products added yet.
-                            </td>
-                          </tr>
-                        ) : (
-                          cart.map((item) => (
-                            <tr key={item.product_id}>
-                              <td>{item.name}</td>
-                              <td>
-                                <div className="qty-controls">
-                                  <button
-                                    type="button"
-                                    onClick={() => updateCartQty(item.product_id, -1)}
-                                  >
-                                    -
-                                  </button>
-                                  <span>{item.quantity}</span>
-                                  <button
-                                    type="button"
-                                    onClick={() => updateCartQty(item.product_id, 1)}
-                                  >
-                                    +
-                                  </button>
-                                  <button
-                                    type="button"
-                                    className="remove-item-btn"
-                                    title="Remove"
-                                    onClick={() => removeFromCart(item.product_id)}
-                                  >
-                                    ×
-                                  </button>
-                                </div>
-                              </td>
-                              <td>{formatRWF(item.unit_price)}</td>
-                              <td>
-                                <strong>{formatRWF(Number(item.unit_price) * item.quantity)}</strong>
-                              </td>
+                  <div className="pos-split-grid no-print">
+                    <section className="card">
+                      <div className="card-header">
+                        <h2>Scanned Items</h2>
+                        <span className="muted">
+                          {cart.reduce((s, i) => s + i.quantity, 0)} item(s) · Confidential checkout
+                        </span>
+                      </div>
+                      <div className="table-responsive">
+                        <table>
+                          <thead>
+                            <tr>
+                              <th>Item Name</th>
+                              <th>Quantity</th>
+                              <th>Price</th>
+                              <th>Total</th>
+                              <th></th>
                             </tr>
-                          ))
-                        )}
-                      </tbody>
-                    </table>
-                  </div>
+                          </thead>
+                          <tbody>
+                            {cart.length === 0 ? (
+                              <tr>
+                                <td colSpan={5} className="muted">
+                                  Select a product from the dropdown above to add it to the shopping list.
+                                </td>
+                              </tr>
+                            ) : (
+                              cart.map((item) => (
+                                <tr key={item.product_id}>
+                                  <td>
+                                    <strong>{item.name}</strong>
+                                    <div className="muted sku-sub">{item.sku || `ID-${item.product_id}`}</div>
+                                  </td>
+                                  <td>
+                                    <div className="qty-controls">
+                                      <button
+                                        type="button"
+                                        onClick={() => updateCartQty(item.product_id, -1)}
+                                      >
+                                        -
+                                      </button>
+                                      <span>{item.quantity}</span>
+                                      <button
+                                        type="button"
+                                        onClick={() => updateCartQty(item.product_id, 1)}
+                                      >
+                                        +
+                                      </button>
+                                    </div>
+                                  </td>
+                                  <td>{formatRWF(item.unit_price)}</td>
+                                  <td>
+                                    <strong>
+                                      {formatRWF(Number(item.unit_price) * item.quantity)}
+                                    </strong>
+                                  </td>
+                                  <td>
+                                    <button
+                                      type="button"
+                                      className="trash-icon-btn"
+                                      title="Remove item"
+                                      onClick={() => removeFromCart(item.product_id)}
+                                    >
+                                      {NAV_ICONS.trash}
+                                    </button>
+                                  </td>
+                                </tr>
+                              ))
+                            )}
+                          </tbody>
+                        </table>
+                      </div>
+                    </section>
 
-                  <form onSubmit={handleCheckout} className="cashier-checkout-bar">
-                    <div className="cashier-total-label">
-                      Total: <strong>{formatRWF(cartSummary.total)}</strong>
-                    </div>
-                    <select
-                      value={paymentMethod}
-                      onChange={(e) => setPaymentMethod(e.target.value)}
-                    >
-                      <option value="MOMO">Mobile Money (MoMo)</option>
-                      <option value="CASH">Cash</option>
-                      <option value="CARD">Card</option>
-                    </select>
-                    <button type="submit" className="primary-btn" disabled={cart.length === 0}>
-                      Confirm Payment
-                    </button>
-                  </form>
-
-                  {lastConfirmedSale && (
-                    <p className="cashier-confirmed-msg">
-                      Sale {lastConfirmedSale.receipt_number} confirmed!
-                    </p>
-                  )}
-                </section>
-              </div>
-
-              <section className="card cashier-card printable-area">
-                <div className="card-header">
-                  <h2 className="cashier-card-title">TODAY&apos;S PAID SALES &amp; RECEIPTS</h2>
-                  <div className="cashier-report-actions">
-                    <span className="cashier-summary-pill">
-                      {todaysSales.length} Sale(s) &bull; Total: {formatRWF(todaysBranchTotal)}
-                    </span>
-                    <button
-                      type="button"
-                      className="secondary-btn no-print"
-                      onClick={() => window.print()}
-                    >
-                      Print Today&apos;s Report
-                    </button>
-                    <button
-                      type="button"
-                      className="primary-btn no-print"
-                      onClick={() => loadWorkspaceData(user, selectedBranchId)}
-                    >
-                      Refresh
-                    </button>
-                  </div>
-                </div>
-
-                <table>
-                  <thead>
-                    <tr>
-                      <th>RECEIPT #</th>
-                      <th>TIME</th>
-                      <th>PRODUCTS</th>
-                      <th>PAYMENT METHOD</th>
-                      <th>TOTAL</th>
-                      <th className="no-print">ACTION</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {todaysSales.length === 0 ? (
-                      <tr>
-                        <td colSpan={6} className="muted">
-                          No sales recorded today yet.
-                        </td>
-                      </tr>
-                    ) : (
-                      todaysSales.map((s) => (
-                        <tr key={s.id}>
-                          <td>{s.receipt_number}</td>
-                          <td>{new Date(s.created_at).toLocaleTimeString()}</td>
-                          <td>
-                            {s.items.map((i) => `${i.product_name} ×${i.quantity}`).join(', ')}
-                          </td>
-                          <td>
-                            <strong>{s.payment_method}</strong>
-                          </td>
-                          <td>{formatRWF(s.total_amount)}</td>
-                          <td className="actions-cell no-print">
-                            <button
-                              type="button"
-                              className="primary-btn"
-                              onClick={() => setActiveReceipt(s)}
-                            >
-                              View
-                            </button>
-                            <button
-                              type="button"
-                              className="primary-btn"
-                              onClick={() => handleReprintReceipt(s)}
-                            >
-                              Reprint
-                            </button>
-                          </td>
-                        </tr>
-                      ))
-                    )}
-                  </tbody>
-                </table>
-              </section>
-            </div>
-          )}
-
-          {activeTab === 'pos' && user.role !== 'CASHIER' && (
-            <div className="grid-2">
-              <section className="card">
-                <h2>Add Products to Shopping List</h2>
-                <form onSubmit={handleAddFromDropdown} className="stack">
-                  <label>
-                    Quick Search (Optional)
-                    <input
-                      placeholder="Type product name or SKU to narrow dropdown..."
-                      value={searchQuery}
-                      onChange={(e) => setSearchQuery(e.target.value)}
-                    />
-                  </label>
-
-                  <div className="row pos-select-row">
-                    <label>
-                      Select Product (All Products)
-                      <select
-                        value={selectedPosProductId}
-                        onChange={(e) => setSelectedPosProductId(e.target.value)}
-                        required
-                      >
-                        <option value="">-- Choose a product ({filteredPosCatalog.length}) --</option>
-                        {filteredPosCatalog.map((item) => (
-                          <option
-                            key={item.product_id}
-                            value={item.product_id}
-                            disabled={item.quantity === 0}
-                          >
-                            {item.sku} — {item.name} ({formatRWF(item.unit_price)} · Stock: {item.quantity})
-                          </option>
-                        ))}
-                      </select>
-                    </label>
-                    <label>
-                      Quantity
-                      <input
-                        type="number"
-                        min="1"
-                        max={
-                          filteredPosCatalog.find(
-                            (p) => String(p.product_id) === String(selectedPosProductId)
-                          )?.quantity || 999
-                        }
-                        value={posQuantity}
-                        onChange={(e) => setPosQuantity(e.target.value)}
-                        required
-                      />
-                    </label>
-                  </div>
-
-                  <button
-                    type="submit"
-                    className="primary-btn"
-                    disabled={!selectedPosProductId}
-                  >
-                    Add Product to Shopping List
-                  </button>
-                </form>
-
-                <hr className="section-divider" />
-
-                <h3>All Branch Products & Prices</h3>
-                <div className="table-scroll">
-                  <table>
-                    <thead>
-                      <tr>
-                        <th>SKU</th>
-                        <th>Product</th>
-                        <th>Price</th>
-                        <th>Stock</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {filteredPosCatalog.map((item) => (
-                        <tr key={item.product_id} className={item.low_stock ? 'row-alert' : ''}>
-                          <td>{item.sku}</td>
-                          <td>{item.name}</td>
-                          <td>{formatRWF(item.unit_price)}</td>
-                          <td>{item.quantity}</td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-              </section>
-
-              <section className="card">
-                <h2>Customer Shopping List (Confidential Checkout)</h2>
-                <p className="muted">
-                  Review items below, select payment method, and confirm to deduct stock and generate a receipt.
-                </p>
-
-                <form onSubmit={handleCheckout} className="stack">
-                  <div className="cart-list">
-                    {cart.length === 0 ? (
-                      <p className="muted">Select products using the dropdowns on the left.</p>
-                    ) : (
-                      cart.map((item) => (
-                        <div key={item.product_id} className="cart-row">
+                    <section className="card invoice-card">
+                      <h2>Invoice Summary</h2>
+                      <form onSubmit={handleCheckout} className="stack">
+                        <div className="invoice-lines">
                           <div>
-                            <strong>{item.name}</strong>
-                            <div className="muted">
-                              {formatRWF(item.unit_price)} × {item.quantity} ={' '}
-                              {formatRWF(Number(item.unit_price) * item.quantity)}
-                            </div>
+                            <span className="muted">Subtotal:</span>
+                            <span>{formatRWF(cartSummary.subtotal)}</span>
                           </div>
-                          <div className="qty-controls">
-                            <button type="button" onClick={() => updateCartQty(item.product_id, -1)}>
-                              -
-                            </button>
-                            <span>{item.quantity}</span>
-                            <button type="button" onClick={() => updateCartQty(item.product_id, 1)}>
-                              +
-                            </button>
-                            <button
-                              type="button"
-                              className="remove-item-btn"
-                              title="Remove item"
-                              onClick={() => removeFromCart(item.product_id)}
+                          <div>
+                            <span className="discount-text">Discount:</span>
+                            <span className="discount-text">-{formatRWF(cartSummary.discount)}</span>
+                          </div>
+                          <div>
+                            <span className="muted">Payment Method:</span>
+                            <select
+                              className="invoice-payment-select"
+                              value={paymentMethod}
+                              onChange={(e) => setPaymentMethod(e.target.value)}
                             >
-                              ×
-                            </button>
+                              <option value="CASH">Cash</option>
+                              <option value="MOMO">Mobile Money (MoMo)</option>
+                              <option value="CARD">Card</option>
+                            </select>
+                          </div>
+                          <div className="invoice-total-row">
+                            <strong>Total:</strong>
+                            <strong>{formatRWF(cartSummary.total)}</strong>
                           </div>
                         </div>
-                      ))
-                    )}
-                  </div>
 
-                  <label>
-                    Payment Method
-                    <select value={paymentMethod} onChange={(e) => setPaymentMethod(e.target.value)}>
-                      <option value="CASH">Cash</option>
-                      <option value="MOMO">Mobile Money (MTN / Airtel)</option>
-                      <option value="CARD">Card (POS Terminal)</option>
-                    </select>
-                  </label>
-
-                  <div className="totals">
-                    <div className="grand">
-                      <span>Total to Pay</span>
-                      <span>{formatRWF(cartSummary.total)}</span>
-                    </div>
-                  </div>
-
-                  <button type="submit" className="primary-btn" disabled={cart.length === 0}>
-                    Confirm Payment & Print Receipt
-                  </button>
-                </form>
-
-                <h3>Recent Receipts</h3>
-                <ul className="mini-list">
-                  {sales.slice(0, 6).map((s) => (
-                    <li key={s.id}>
-                      <span>
-                        <strong>{s.receipt_number}</strong> · {formatPaymentLabel(s.payment_method)}
-                      </span>
-                      <span>
-                        {formatRWF(s.total_amount)}{' '}
-                        <button type="button" className="link-btn" onClick={() => setActiveReceipt(s)}>
-                          Receipt
+                        <button
+                          type="submit"
+                          className="primary-btn full-width"
+                          disabled={cart.length === 0}
+                        >
+                          Pay Now
                         </button>
-                      </span>
-                    </li>
-                  ))}
-                </ul>
-              </section>
-            </div>
-          )}
+                        <button
+                          type="button"
+                          className="outline-btn full-width"
+                          onClick={handleCancelTransaction}
+                        >
+                          Cancel Transaction
+                        </button>
+
+                        {lastConfirmedSale && (
+                          <p className="cashier-confirmed-msg">
+                            Sale {lastConfirmedSale.receipt_number} confirmed!
+                          </p>
+                        )}
+                      </form>
+                    </section>
+                  </div>
+
+                  <section className="card printable-area">
+                    <div className="card-header">
+                      <div>
+                        <h2>Today&apos;s Paid Sales &amp; Receipts</h2>
+                        <p className="muted">
+                          {todaysSales.length} Sale(s) · Total: {formatRWF(todaysBranchTotal)}
+                        </p>
+                      </div>
+                      <div className="cashier-report-actions no-print">
+                        <button
+                          type="button"
+                          className="outline-btn"
+                          onClick={() => window.print()}
+                        >
+                          Print Today&apos;s Report
+                        </button>
+                        <button
+                          type="button"
+                          className="primary-btn"
+                          onClick={() => loadWorkspaceData(user, selectedBranchId)}
+                        >
+                          Refresh
+                        </button>
+                      </div>
+                    </div>
+
+                    <div className="table-responsive">
+                      <table>
+                        <thead>
+                          <tr>
+                            <th>Receipt #</th>
+                            <th>Time</th>
+                            <th>Products</th>
+                            <th>Payment Method</th>
+                            <th>Total</th>
+                            <th className="no-print">Action</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {todaysSales.length === 0 ? (
+                            <tr>
+                              <td colSpan={6} className="muted">
+                                No sales recorded today yet.
+                              </td>
+                            </tr>
+                          ) : (
+                            todaysSales.map((s) => (
+                              <tr key={s.id}>
+                                <td>{s.receipt_number}</td>
+                                <td>{new Date(s.created_at).toLocaleTimeString()}</td>
+                                <td>
+                                  {s.items.map((i) => `${i.product_name} ×${i.quantity}`).join(', ')}
+                                </td>
+                                <td>
+                                  <strong>{formatPaymentLabel(s.payment_method)}</strong>
+                                </td>
+                                <td>{formatRWF(s.total_amount)}</td>
+                                <td className="actions-cell no-print">
+                                  <button
+                                    type="button"
+                                    className="outline-btn"
+                                    onClick={() => setActiveReceipt(s)}
+                                  >
+                                    View
+                                  </button>
+                                  <button
+                                    type="button"
+                                    className="primary-btn"
+                                    onClick={() => handleReprintReceipt(s)}
+                                  >
+                                    Reprint
+                                  </button>
+                                </td>
+                              </tr>
+                            ))
+                          )}
+                        </tbody>
+                      </table>
+                    </div>
+                  </section>
+                </div>
+              )}
 
           {activeTab === 'today-report' && todayReport && (
             <div className="stack printable-area">
@@ -2068,7 +1914,9 @@ export default function App() {
               </section>
             </div>
           )}
-        </main>
+            </main>
+          </div>
+        </div>
       </div>
 
       {activeReceipt && (
