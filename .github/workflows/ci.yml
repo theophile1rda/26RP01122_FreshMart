@@ -92,7 +92,7 @@ jobs:
       - name: Run Ruff, Bandit & Semgrep SAST
         run: |
           pip install --upgrade pip ruff bandit semgrep
-          ruff check backend/app backend/tests
+          ruff check --config backend/pyproject.toml backend/app backend/tests
           bandit -r backend/app -c backend/pyproject.toml -f json -o bandit-report.json
           semgrep scan --config .semgrep.yml --error backend/app frontend/src
 
